@@ -143,13 +143,28 @@ class TaskManagerMigracion:
                                 exitos += 1
                                 logger.info(f"📋 Registro cerrado por negocio - ID {id_sharepoint}")
 
-                            # 🛑 Parada de seguridad si el registro culminó observado o con error de migración
+                            # 🛑 Parada de seguridad SOLO si la línea ya fue tocada en BCCS.
+                            # Las observaciones de validación previa (facturas pendientes,
+                            # plan, estado de cuenta, forma de pago, estado controlado,
+                            # captura de datos) NO modifican la línea: el reclamo ya quedó
+                            # cargado y registrado, así que el bot vuelve a la búsqueda y
+                            # continúa con el siguiente registro (flujo real).
                             baja_estado = contexto.get("baja_realizada", "")
-                            es_observada = (
+                            error_en_migracion = contexto.get("linea_error_migracion", False)
+                            observada_post_migracion = (
                                 baja_estado == "Baja Observada"
-                                or contexto.get("linea_error_migracion", False)
+                                and contexto.get("migracion_ejecutada", False)
                             )
-                            if es_observada and getattr(EnvConfig, "DETENER_EN_OBSERVACION", True):
+                            requiere_parada = error_en_migracion or observada_post_migracion
+
+                            if not requiere_parada and baja_estado == "Baja Observada":
+                                logger.info(
+                                    f"📋 ID {id_sharepoint} (Línea: {contexto.get('nro_linea')}) observada en "
+                                    f"validación previa: '{contexto.get('mensaje_observacion_rpa', 'Sin detalle')}'. "
+                                    f"Reclamo cargado; se continúa con el siguiente registro."
+                                )
+
+                            if requiere_parada and getattr(EnvConfig, "DETENER_EN_OBSERVACION", True):
                                 obs_detalle = contexto.get("mensaje_observacion_rpa", "Sin detalle")
                                 logger.warning(
                                     f"🛑 [PARADA DE SEGURIDAD] ID {id_sharepoint} (Línea: {contexto.get('nro_linea')}) "
